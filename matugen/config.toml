@@ -1,0 +1,15 @@
+# %USERPROFILE%\.config\yasb\matugen\config.toml
+#
+# Tells matugen what to make from a wallpaper: the YASB theme, from the template next to this file.
+# Quick Settings runs it for you when the wallpaper changes. To run it yourself:
+#
+#   matugen image "C:\path\to\wallpaper.png" --config "%USERPROFILE%\.config\yasb\matugen\config.toml" --source-color-index 0
+#
+# The paths are written in full, because that's the surest way for matugen to find them. If your user name isn't
+# pixtelslinks, change it in both lines, and in `matugenConfig` in widgets\GbQuickSettings\GbQuickSettings.qml.
+
+[config]
+
+[templates.yasb]
+input_path = 'C:\Users\pixtelslinks\.config\yasb\matugen\templates\googlebook.qml'
+output_path = 'C:\Users\pixtelslinks\.config\yasb\themes\googlebook.qml'

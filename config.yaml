@@ -1,0 +1,36 @@
+# %USERPROFILE%\.config\yasb\config.yaml
+#
+# One top panel, laid out like GNOME's:
+#   left    GlazeWM workspaces, then the taskbar (pinned and open apps)
+#   center  clock, with a month calendar
+#   right   system tray, notifications bell, then status icons with the Quick Settings panel
+# The look is Googlebook / Android 17: see themes\googlebook.qml and layouts\googlebook-panel.qml.
+
+update_check: true
+theme: googlebook
+
+bars:
+  panel:
+    layout: googlebook-panel
+    screens:
+      - "*"
+    edge: top
+    thickness: 40
+    reserve_space: true
+    always_on_top: true
+    hide_on_fullscreen: true
+    # Blurs what's behind the popups, and shows through their see-through backgrounds. Needs Windows 11.
+    backdrop: true
+    animation:
+      type: fade
+      duration: 200
+    widgets:
+      left:
+        - GbGlazewm
+        - GbTaskbar
+      center:
+        - GbCalendar
+      right:
+        - Systray
+        - GbNotifications
+        - GbQuickSettings
