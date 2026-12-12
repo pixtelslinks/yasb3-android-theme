@@ -9,6 +9,9 @@
 //   Middle click   start another copy of the app.
 //   Right click    a menu: the app's own items (new window, profiles, folders), pin or unpin, close.
 //   Hover          a preview of each open window, live. Click one to go to it, or its X to close it.
+//   Drag           a pinned app, to put it somewhere else among the pinned apps. An app that's open but not pinned can be
+//                  dragged onto the pinned ones, which pins it there. Apps that aren't pinned stay in the order they
+//                  opened.
 //
 // Icons are the icons of the windows, not of the app's program, so a game that runs in Java shows its own icon rather
 // than Java's. Everything you'd want to change is in `component Settings`.
@@ -328,6 +331,15 @@ Item {
         property color dividerColor: theme.colors.divider
         property color hoverColor: theme.colors.hover
 
+        // Dragging to reorder
+        property bool dragToReorder: true
+        // How far the pointer moves, in pixels, before a press becomes a drag and not a click
+        property int dragThreshold: 8
+        // true: dragging an app that's open but not pinned onto the pinned ones pins it
+        property bool dragToPin: true
+        // The line that shows where the dragged app will land
+        property color dragMarkerColor: theme.colors.accent
+
         // The hover preview
         property int previewDelay: 350
         property int previewColumns: 4
@@ -468,6 +480,93 @@ Item {
 
     // ---- The hover preview -------------------------------------------------------------------------------------
 
+    // ---- Dragging ----------------------------------------------------------------------------------------------
+
+    // The app being dragged, where the pointer is along the widget, where the app would land among the pinned apps,
+    // whether dropping it there does anything, and where the marker goes
+    property string dragAppId: ""
+    property real dragX: 0
+    property int dragTarget: -1
+    property bool dragValid: false
+    property real markerX: 0
+    readonly property var dragApp: {
+        const i = indexOfApp(dragAppId, tasks.apps)
+        return i >= 0 ? tasks.apps[i] : null
+    }
+
+    // The buttons of the pinned apps, left to right, without the one that's being dragged
+    function otherPinnedSlots() {
+        const slots = []
+        for (let i = 0; i < appRepeater.count; i++) {
+            const d = appRepeater.itemAt(i)
+            if (d !== null && d.app !== null && d.app.pinned && d.appId !== dragAppId)
+                slots.push(d)
+        }
+        return slots
+    }
+
+    function startDrag(appId) {
+        dragAppId = appId
+        // No preview while dragging
+        iconHovered = false
+        openTimer.stop()
+        closePreview()
+    }
+
+    function dragTo(x) {
+        dragX = x
+        const others = otherPinnedSlots()
+        // It lands after every other pinned app whose middle the pointer has passed
+        let target = 0
+        for (let i = 0; i < others.length; i++) {
+            if (x > (others[i].buttonLeft + others[i].buttonRight) / 2)
+                target++
+        }
+        dragTarget = target
+        if (others.length === 0)
+            markerX = 0
+        else if (target < others.length)
+            markerX = others[target].buttonLeft - settings.spacing / 2
+        else
+            markerX = others[others.length - 1].buttonRight + settings.spacing / 2
+
+        // A pinned app can go anywhere among the pinned ones. One that isn't pinned yet is pinned only by dropping it on
+        // them, not past them.
+        const app = dragApp
+        if (app !== null && app.pinned)
+            dragValid = true
+        else if (!settings.dragToPin)
+            dragValid = false
+        else if (others.length === 0)
+            dragValid = x < settings.buttonSize
+        else
+            dragValid = x <= others[others.length - 1].buttonRight + settings.buttonSize / 2
+    }
+
+    function cancelDrag() {
+        dragAppId = ""
+        dragTarget = -1
+        dragValid = false
+    }
+
+    function dropDrag() {
+        const id = dragAppId
+        const target = dragTarget
+        const valid = dragValid
+        cancelDrag()
+        if (!valid || target < 0)
+            return
+        const i = indexOfApp(id, tasks.apps)
+        if (i < 0)
+            return
+        if (tasks.apps[i].pinned)
+            tasks.move(id, target)
+        else if (settings.dragToPin)
+            tasks.pin(id, target)
+    }
+
+    // ---- The hover preview -------------------------------------------------------------------------------------
+
     property string hoverAppId: ""
     property Item hoverItem: null
     property bool iconHovered: false
@@ -475,6 +574,8 @@ Item {
     property int peekTarget: 0
 
     function hoverEnter(item, appId) {
+        if (dragAppId !== "")
+            return
         iconHovered = true
         hoverItem = item
         hoverAppId = appId
@@ -762,6 +863,8 @@ Item {
         }
 
         Repeater {
+            id: appRepeater
+
             model: order
 
             delegate: Item {
@@ -779,6 +882,10 @@ Item {
                 // The first app that isn't pinned gets a divider before it
                 readonly property bool startsUnpinned: app !== null && !app.pinned && position > 0
                     && tasks.apps[position - 1].pinned
+                // Where its button is along the widget, for dragging
+                readonly property real buttonLeft: slot.x + button.x
+                readonly property real buttonRight: slot.x + button.x + button.width
+                readonly property bool dragged: root.dragAppId === appId
 
                 anchors.verticalCenter: parent.verticalCenter
                 visible: app !== null
@@ -823,6 +930,8 @@ Item {
                         asynchronous: true
                         smooth: true
                         scale: hit.pressed ? 0.86 : hit.containsMouse ? 1.1 : 1
+                        // Faded while it's being dragged: the copy under the pointer is the one in motion
+                        opacity: slot.dragged ? 0.3 : 1
 
                         // A spring, so icons bounce a little when you point at them
                         Behavior on scale {
@@ -839,7 +948,32 @@ Item {
                         anchors.fill: parent
                         hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
-                        cursorShape: Qt.PointingHandCursor
+                        property real pressX: 0
+                        // Set when a drag ends, so that letting go isn't also taken as a click
+                        property bool wasDragged: false
+
+                        cursorShape: root.dragAppId !== "" ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                        onPressed: mouse => {
+                            pressX = mouse.x
+                            wasDragged = false
+                        }
+                        onPositionChanged: mouse => {
+                            if (!root.settings.dragToReorder || !pressed || mouse.buttons !== Qt.LeftButton)
+                                return
+                            // An app that can't be dropped anywhere isn't picked up
+                            if (root.dragAppId === "" && Math.abs(mouse.x - pressX) > root.settings.dragThreshold
+                                    && slot.app !== null && (slot.app.pinned || root.settings.dragToPin))
+                                root.startDrag(slot.appId)
+                            if (root.dragAppId === slot.appId)
+                                root.dragTo(hit.mapToItem(root, mouse.x, mouse.y).x)
+                        }
+                        onReleased: {
+                            if (root.dragAppId === slot.appId) {
+                                wasDragged = true
+                                root.dropDrag()
+                            }
+                        }
+                        onCanceled: root.cancelDrag()
                         onContainsMouseChanged: {
                             if (containsMouse && slot.isOpen)
                                 root.hoverEnter(button, slot.appId)
@@ -847,6 +981,10 @@ Item {
                                 root.hoverLeave()
                         }
                         onClicked: mouse => {
+                            if (wasDragged) {
+                                wasDragged = false
+                                return
+                            }
                             if (mouse.button === Qt.RightButton)
                                 root.openMenu(button, slot.app)
                             else if (mouse.button === Qt.MiddleButton)
@@ -906,6 +1044,35 @@ Item {
                 }
             }
         }
+    }
+
+    // ---- While dragging ----------------------------------------------------------------------------------------
+
+    // Where the dragged app will land among the pinned apps
+    Rectangle {
+        visible: root.dragAppId !== "" && root.dragValid
+        x: root.markerX - width / 2
+        y: (root.height - height) / 2
+        width: 3
+        height: root.settings.buttonSize - 8
+        radius: 1.5
+        color: root.settings.dragMarkerColor
+    }
+
+    // The dragged app, following the pointer. It's a little bigger, and dimmer where dropping does nothing.
+    Image {
+        visible: root.dragAppId !== ""
+        x: Math.max(0, Math.min(root.width - width, root.dragX - width / 2))
+        y: (root.height - height) / 2
+        width: root.settings.iconSize * 1.2
+        height: width
+        source: root.iconFor(root.dragApp)
+        sourceSize.width: root.settings.iconSize * 3
+        sourceSize.height: root.settings.iconSize * 3
+        fillMode: Image.PreserveAspectFit
+        asynchronous: true
+        smooth: true
+        opacity: root.dragValid ? 0.95 : 0.5
     }
 
     // ---- The hover preview -------------------------------------------------------------------------------------
