@@ -282,7 +282,7 @@ Item {
 
         anchors.verticalCenter: parent.verticalCenter
         height: root.settings.pillHeight
-        width: Math.max(root.settings.minimumWidth, badgeText.implicitWidth + 24)
+        width: Math.max(root.settings.minimumWidth, badgeText.implicitWidth + 18)
         radius: height / 2
         color: root.settings.fillColor
 

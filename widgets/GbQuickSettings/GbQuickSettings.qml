@@ -2061,7 +2061,7 @@ Item {
         id: library
 
         folders: root.settings.wallpaperFolders
-        animation: root.settings.wallpaperAnimation
+        transition: root.settings.wallpaperAnimation
     }
 
     Connections {
