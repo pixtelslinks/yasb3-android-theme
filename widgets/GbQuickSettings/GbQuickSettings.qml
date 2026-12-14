@@ -1496,6 +1496,7 @@ Item {
         property string iconBrightness: "\ue1ae"    // brightness_medium
         property string iconSettings: "\ue8b8"      // settings
         property string iconLock: "\ue897"          // lock
+        property string iconVpn: "\ue0da"          // vpn_key
         property string iconPower: "\ue8ac"        // power_settings_new
         property string iconSignOut: "\ue9ba"      // logout
         property string iconSleep: "\uef44"        // bedtime
@@ -1525,6 +1526,15 @@ Item {
         // The Power page. true: signing out, restarting and shutting down take a second tap to confirm, because YASB
         // quits and Windows goes ahead at once, with no further question.
         property bool powerConfirm: true
+
+        // The key icon, leftmost on the bar, while a VPN is connected. YASB's network service only reports the one
+        // connection Windows uses for the internet, so a VPN shows up there only when it carries all your traffic. To also
+        // catch the others, a short PowerShell command looks for a connected Windows VPN, and for a connected network
+        // adapter whose description matches `vpnPattern` (a regular expression), when the network changes and every
+        // `vpnCheckSeconds`. 0 seconds turns that check off.
+        property bool vpnFromNetwork: true
+        property int vpnCheckSeconds: 30
+        property string vpnPattern: "VPN|WireGuard|Wintun|TAP-Windows|OpenVPN|NordLynx|Tailscale|Mullvad|AnyConnect|GlobalProtect|PANGP|Fortinet|Check Point"
         // A keyboard shortcut for the panel, from anywhere in Windows. "" for none. Win+A is Windows' own quick settings,
         // and YASB can't take a shortcut Windows already uses, so this is Win+Alt+A, which Windows leaves free.
         property string hotkey: "win+alt+a"
@@ -1617,6 +1627,10 @@ Item {
 
     // The place of this screen's wallpaper among the images, or -1
     property int currentWallpaper: -1
+
+    // A connected VPN: the network service says the VPN is the connection in use, or the adapter check found one
+    property bool vpnAdapter: false
+    readonly property bool vpnActive: (settings.vpnFromNetwork && net.primary.kind === "other") || vpnAdapter
 
     // The Power page: the action waiting for its second tap, if any
     property string confirmAction: ""
@@ -2098,6 +2112,47 @@ Item {
         onTriggered: root.confirmAction = ""
     }
 
+    // Looks for a connected VPN: a Windows VPN connection, or a network adapter that's up and has a VPN-like description
+    Process {
+        id: vpnRead
+
+        onFinished: root.vpnAdapter = vpnRead.output.indexOf("vpn") >= 0
+    }
+
+    function checkVpn() {
+        if (settings.vpnCheckSeconds <= 0)
+            return
+        const script = "$found = @(Get-VpnConnection -ErrorAction SilentlyContinue | Where-Object { $_.ConnectionStatus -eq 'Connected' }).Count; "
+            + "$found += @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -match '"
+            + settings.vpnPattern + "' }).Count; if ($found -gt 0) { 'vpn' } else { 'none' }"
+        vpnRead.command = ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", script]
+        vpnRead.run()
+    }
+
+    // Every so often, and a moment after the network changes, since an adapter takes a moment to come up
+    Timer {
+        interval: Math.max(1, root.settings.vpnCheckSeconds) * 1000
+        running: root.settings.vpnCheckSeconds > 0
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: root.checkVpn()
+    }
+
+    Timer {
+        id: vpnSoon
+
+        interval: 2000
+        onTriggered: root.checkVpn()
+    }
+
+    Connections {
+        target: net
+
+        function onPrimaryChanged() {
+            vpnSoon.restart()
+        }
+    }
+
     // Reads the Energy saver setting (`/qh` because Windows 11 hides SUB_ENERGYSAVER from `/query`)
     Process {
         id: saverRead
@@ -2154,6 +2209,16 @@ Item {
             anchors.centerIn: parent
             height: parent.height
             spacing: 12
+
+            // A VPN is connected
+            Glyph {
+                visible: root.vpnActive
+                anchors.verticalCenter: parent.verticalCenter
+                family: root.settings.iconFamily
+                size: root.settings.iconSize
+                text: root.settings.iconVpn
+                color: root.settings.textColor
+            }
 
             // Sound: the volume-off icon while it's muted or at zero
             Glyph {
