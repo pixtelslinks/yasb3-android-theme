@@ -3,7 +3,7 @@
 # One top panel, laid out like GNOME's:
 #   left    GlazeWM workspaces, then the taskbar (pinned and open apps)
 #   center  clock, with a month calendar
-#   right   system tray, notifications bell, then status icons with the Quick Settings panel
+#   right   system tray, keyboard layout, notifications bell, then status icons with the Quick Settings panel
 # The look is Googlebook / Android 17: see themes\googlebook.qml and layouts\googlebook-panel.qml.
 
 update_check: true
@@ -32,5 +32,6 @@ bars:
         - GbCalendar
       right:
         - Systray
+        - GbKeyboard
         - GbNotifications
         - GbQuickSettings
