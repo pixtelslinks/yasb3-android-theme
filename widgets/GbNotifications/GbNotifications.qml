@@ -622,23 +622,36 @@ Item {
                     }
                 }
 
-                Flickable {
-                    id: scroll
-
-                    property real wheelStep: 72
-                    property real wheelTargetY: 0
-
-                    function clampY(y) {
-                        const maxY = Math.max(originY, originY + contentHeight - height)
-                        return Math.max(originY, Math.min(maxY, y))
-                    }
+                Item {
+                    id: scrollWrap
 
                     visible: center.notifications.length > 0
                     width: col.width
                     height: Math.min(cards.implicitHeight, root.settings.listMaxHeight)
-                    contentHeight: cards.implicitHeight
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
+
+                    Flickable {
+                        id: scroll
+
+                        property real wheelStep: 72
+                        property real wheelTargetY: 0
+
+                        function clampY(y) {
+                            const maxY = Math.max(originY, originY + contentHeight - height)
+                            return Math.max(originY, Math.min(maxY, y))
+                        }
+
+                        anchors.fill: parent
+                        contentHeight: cards.implicitHeight
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        layer.enabled: contentHeight > height
+                        layer.smooth: true
+                        layer.effect: MultiEffect {
+                            maskEnabled: true
+                            maskSource: scrollMask
+                            maskThresholdMin: 0.5
+                            maskSpreadAtMin: 1
+                        }
 
                     onDraggingChanged: {
                         if (dragging)
@@ -724,8 +737,25 @@ Item {
                                     popup.close()
                                     center.activate(modelData.id)
                                 }
-                                onDismissed: center.dismiss(modelData.id)
+                                    onDismissed: center.dismiss(modelData.id)
+                                }
                             }
+                        }
+                    }
+
+                    Item {
+                        id: scrollMask
+
+                        anchors.fill: parent
+                        layer.enabled: true
+                        layer.smooth: true
+                        visible: false
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 24
+                            antialiasing: true
+                            color: "black"
                         }
                     }
                 }

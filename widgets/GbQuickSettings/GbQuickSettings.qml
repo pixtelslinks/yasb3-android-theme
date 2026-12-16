@@ -1388,73 +1388,110 @@ Item {
     }
 
     // Qt 6 Flickable rate-limits rapid mouse-wheel ticks; accumulate every wheel step smoothly instead
-    component SmoothFlickable: Flickable {
+    component SmoothFlickable: Item {
         id: scrollArea
 
         property real wheelStep: 62
-        property real wheelTargetY: 0
+        property real clipRadius: 22
+        property real clipHorizontalMargin: 0
+        property alias contentHeight: flick.contentHeight
+        property alias contentY: flick.contentY
+        default property alias content: flick.flickableData
 
-        function clampY(y) {
-            const maxY = Math.max(originY, originY + contentHeight - height)
-            return Math.max(originY, Math.min(maxY, y))
-        }
+        Flickable {
+            id: flick
 
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
+            property real wheelTargetY: 0
 
-        onDraggingChanged: {
-            if (dragging)
-                wheelAnim.stop()
-        }
-        onVisibleChanged: {
-            if (!visible)
-                wheelAnim.stop()
-        }
-        onContentHeightChanged: {
-            if (!wheelAnim.running)
-                return
-            const clamped = clampY(wheelTargetY)
-            if (clamped !== wheelTargetY) {
-                wheelTargetY = clamped
-                wheelAnim.to = clamped
-                wheelAnim.restart()
+            function clampY(y) {
+                const maxY = Math.max(originY, originY + contentHeight - height)
+                return Math.max(originY, Math.min(maxY, y))
+            }
+
+            anchors.fill: parent
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            layer.enabled: scrollArea.clipRadius > 0 && contentHeight > height
+            layer.smooth: true
+            layer.effect: MultiEffect {
+                maskEnabled: true
+                maskSource: scrollMask
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1
+            }
+
+            onDraggingChanged: {
+                if (dragging)
+                    wheelAnim.stop()
+            }
+            onVisibleChanged: {
+                if (!visible)
+                    wheelAnim.stop()
+            }
+            onContentHeightChanged: {
+                if (!wheelAnim.running)
+                    return
+                const clamped = clampY(wheelTargetY)
+                if (clamped !== wheelTargetY) {
+                    wheelTargetY = clamped
+                    wheelAnim.to = clamped
+                    wheelAnim.restart()
+                }
+            }
+
+            NumberAnimation {
+                id: wheelAnim
+
+                target: flick
+                property: "contentY"
+                duration: 110
+                easing.type: Easing.OutCubic
+            }
+
+            WheelHandler {
+                onWheel: event => {
+                    if (flick.contentHeight <= flick.height) {
+                        event.accepted = false
+                        return
+                    }
+
+                    if (event.pixelDelta.y !== 0) {
+                        wheelAnim.stop()
+                        flick.contentY = flick.clampY(flick.contentY - event.pixelDelta.y)
+                        event.accepted = true
+                        return
+                    }
+
+                    const delta = event.angleDelta.y / 120 * scrollArea.wheelStep
+                    if (delta === 0) {
+                        event.accepted = false
+                        return
+                    }
+
+                    const baseY = wheelAnim.running ? flick.wheelTargetY : flick.contentY
+                    flick.wheelTargetY = flick.clampY(baseY - delta)
+                    wheelAnim.to = flick.wheelTargetY
+                    wheelAnim.restart()
+                    event.accepted = true
+                }
             }
         }
 
-        NumberAnimation {
-            id: wheelAnim
+        Item {
+            id: scrollMask
 
-            target: scrollArea
-            property: "contentY"
-            duration: 110
-            easing.type: Easing.OutCubic
-        }
+            anchors.fill: parent
+            layer.enabled: true
+            layer.smooth: true
+            visible: false
 
-        WheelHandler {
-            onWheel: event => {
-                if (scrollArea.contentHeight <= scrollArea.height) {
-                    event.accepted = false
-                    return
-                }
-
-                if (event.pixelDelta.y !== 0) {
-                    wheelAnim.stop()
-                    scrollArea.contentY = scrollArea.clampY(scrollArea.contentY - event.pixelDelta.y)
-                    event.accepted = true
-                    return
-                }
-
-                const delta = event.angleDelta.y / 120 * scrollArea.wheelStep
-                if (delta === 0) {
-                    event.accepted = false
-                    return
-                }
-
-                const baseY = wheelAnim.running ? scrollArea.wheelTargetY : scrollArea.contentY
-                scrollArea.wheelTargetY = scrollArea.clampY(baseY - delta)
-                wheelAnim.to = scrollArea.wheelTargetY
-                wheelAnim.restart()
-                event.accepted = true
+            Rectangle {
+                anchors.fill: parent
+                anchors.leftMargin: scrollArea.clipHorizontalMargin
+                anchors.rightMargin: scrollArea.clipHorizontalMargin
+                radius: scrollArea.clipRadius
+                antialiasing: true
+                color: "black"
             }
         }
     }
@@ -3232,6 +3269,8 @@ Item {
                         height: parent.height
                         contentHeight: wallpaperGrid.implicitHeight + 12
                         wheelStep: 96
+                        clipRadius: 14
+                        clipHorizontalMargin: 6
 
                         Flow {
                             id: wallpaperGrid
