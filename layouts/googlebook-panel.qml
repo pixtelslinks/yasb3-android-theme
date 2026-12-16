@@ -9,6 +9,7 @@
 // auto-hide and a screenshot of the bar.
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Shapes
 import Yasb
 import Yasb.Bar
 import Yasb.Common
@@ -30,6 +31,22 @@ Bar {
     // The bar menu that's open, if any. YASB makes a new menu for every right-click and never closes the old one, so
     // each menu closes the one before it.
     property var currentMenu: null
+
+    // Concave "devil" corners hanging from the bottom-left and bottom-right of the opaque bar into a maximized window
+    readonly property real devilCornerRadius: 16
+    property real devilCornerOpacity: bar.hasMaximizedWindow ? 1 : 0
+
+    Behavior on devilCornerOpacity {
+        NumberAnimation {
+            duration: 250
+            easing.type: Easing.OutCubic
+        }
+    }
+
+    Component.onDestruction: {
+        leftDevilCorner.hide()
+        rightDevilCorner.hide()
+    }
 
     radius: 0
     border.width: 0
@@ -357,5 +374,68 @@ Bar {
                 }
             }
         }
+    }
+
+    component DevilCorner: PopupWindow {
+        id: cornerWin
+
+        property bool rightSide: false
+        readonly property real r: bar.devilCornerRadius
+
+        transientParent: bar.Window.window
+        visible: bar.devilCornerOpacity > 0 && !bar.vertical && bar.edge === "top"
+            && bar.Window.window !== null && bar.Window.window.visible && bar.Window.window.opacity > 0
+        x: bar.Window.window ? (rightSide ? bar.Window.window.x + bar.width - r : bar.Window.window.x) : 0
+        y: bar.Window.window ? bar.Window.window.y + bar.height : 0
+        width: r
+        height: r
+        color: "transparent"
+        flags: Qt.Tool | Qt.FramelessWindowHint
+            | Qt.NoDropShadowWindowHint | Qt.WindowDoesNotAcceptFocus | Qt.WindowTransparentForInput
+
+        Shape {
+            anchors.fill: parent
+            opacity: bar.devilCornerOpacity * (bar.Window.window ? bar.Window.window.opacity : 0)
+            preferredRendererType: Shape.CurveRenderer
+
+            ShapePath {
+                strokeWidth: 0
+                strokeColor: "transparent"
+                fillColor: bar.theme.colors.background
+
+                startX: 0
+                startY: 0
+
+                PathLine {
+                    x: cornerWin.r
+                    y: 0
+                }
+                PathLine {
+                    x: cornerWin.rightSide ? cornerWin.r : cornerWin.r
+                    y: cornerWin.rightSide ? cornerWin.r : 0
+                }
+                PathArc {
+                    x: 0
+                    y: cornerWin.rightSide ? 0 : cornerWin.r
+                    radiusX: cornerWin.r
+                    radiusY: cornerWin.r
+                    direction: PathArc.Counterclockwise
+                }
+                PathLine {
+                    x: 0
+                    y: 0
+                }
+            }
+        }
+    }
+
+    DevilCorner {
+        id: leftDevilCorner
+        rightSide: false
+    }
+
+    DevilCorner {
+        id: rightDevilCorner
+        rightSide: true
     }
 }
